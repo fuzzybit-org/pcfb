@@ -40,6 +40,8 @@ enum OpCode : ubyte {
   BITWISE_ATLEAST = 0x08,
   BITWISE_ATMOST  = 0x09,
   BITWISE_EXACTLY = 0x0A,
+  BITWISE_MAJORITY = 0x0B, // v1.2 amendment, needs minor >= 2: more than half the inputs true (at least floor(n/2) + 1)
+  BITWISE_MINORITY = 0x0C, // v1.2 amendment, needs minor >= 2: not MAJORITY (at most floor(n/2) inputs true)
   BITWISE_ZEROS   = 0x10,
   BITWISE_ONES    = 0x11,
   // reserved in core-1.1 (not allowed in conforming files):
