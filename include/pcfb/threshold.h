@@ -13,6 +13,7 @@ namespace pcfb {
 /// Sentinel written when `p >= 1`. Runtimes must honour `SampleArgs.always_true`
 /// rather than comparing against this value (which is one ULP short of 2^64).
 inline constexpr std::uint64_t kThresholdAlwaysTrue = std::numeric_limits<std::uint64_t>::max();
+inline constexpr std::uint64_t kThresholdAlwaysFalse = std::numeric_limits<std::uint64_t>::min();
 
 /**
  * Exact `min(floor(p · 2^64), 2^64 − 1)` for an IEEE-754 binary64 `p`.
@@ -63,13 +64,7 @@ inline constexpr std::uint64_t kThresholdAlwaysTrue = std::numeric_limits<std::u
 /// Inverse used only for explicit-threshold `add_sample`: `threshold / 2^64`,
 /// saturating at 1. Not the inverse of `probability_to_threshold` (binary64
 /// cannot represent every 64-bit dyadic).
-[[nodiscard]] constexpr double threshold_to_probability(std::uint64_t threshold, bool always_true) noexcept {
-    if (always_true) {
-        return 1.0;
-    }
-    if (threshold == 0) {
-        return 0.0;
-    }
+[[nodiscard]] constexpr double threshold_to_probability(const std::uint64_t threshold) noexcept {
     // ldexp(threshold, -64) without <cmath>, exact for thresholds with ≤ 53
     // significant bits and correctly rounded otherwise.
     return std::bit_cast<double>((static_cast<std::uint64_t>(1023 - 64) << 52U)) * static_cast<double>(threshold);

@@ -208,7 +208,7 @@ Result<builder::tensor_id> builder::add_sample(double probability, std::string_v
 
 Result<builder::tensor_id> builder::add_sample(std::uint64_t threshold, bool always_true, std::string_view name,
                                                std::uint32_t event_id, SampleSource source) {
-    return impl_->add_sample_impl(threshold_to_probability(threshold, always_true), threshold, always_true, name,
+    return impl_->add_sample_impl(always_true ? 1.0 : threshold_to_probability(threshold), threshold, always_true, name,
                                   event_id, source);
 }
 
