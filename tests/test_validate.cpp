@@ -173,6 +173,45 @@ TEST_CASE("§8.5 arity, args, SAMPLE, threshold", "[validate]") {
     }
 }
 
+TEST_CASE("§8.5 MAJORITY and MINORITY (v1.2 opcode amendment)", "[validate][vote]") {
+    for (const auto opcode : {pcfb::OpCode::BITWISE_MAJORITY, pcfb::OpCode::BITWISE_MINORITY}) {
+        INFO(pcfb::EnumNameOpCode(opcode));
+        SECTION("valid with minor 2") {
+            auto m = valid_skeleton();
+            m.schema_version = pcfb::kSchemaVersionV12;
+            m.subcircuits[0]->operators[1]->opcode = opcode;
+            REQUIRE(validate_bytes(pack(m)).empty());
+        }
+        SECTION("minor 1 is too old") {
+            auto m = valid_skeleton();
+            m.subcircuits[0]->operators[1]->opcode = opcode;
+            REQUIRE(has_code(validate_bytes(pack(m)), pcfb::Diagnostic::Code::SchemaVersionTooOld));
+        }
+        SECTION("no inputs") {
+            auto m = valid_skeleton();
+            m.schema_version = pcfb::kSchemaVersionV12;
+            m.subcircuits[0]->operators[1]->opcode = opcode;
+            m.subcircuits[0]->operators[1]->inputs.clear();
+            REQUIRE(has_code(validate_bytes(pack(m)), pcfb::Diagnostic::Code::BadArity));
+        }
+        SECTION("args") {
+            auto m = valid_skeleton();
+            m.schema_version = pcfb::kSchemaVersionV12;
+            m.subcircuits[0]->operators[1]->opcode = opcode;
+            pcfb::KofNArgsT k;
+            k.k = 1;
+            m.subcircuits[0]->operators[1]->args.Set(k);
+            REQUIRE(has_code(validate_bytes(pack(m)), pcfb::Diagnostic::Code::BadArgs));
+        }
+    }
+}
+
+TEST_CASE("§2 an opcode the schema does not define is rejected", "[validate]") {
+    auto m = valid_skeleton();
+    m.subcircuits[0]->operators[1]->opcode = static_cast<pcfb::OpCode>(0x0D);
+    REQUIRE(has_code(validate_bytes(pack(m)), pcfb::Diagnostic::Code::UnknownOpcode));
+}
+
 TEST_CASE("§8.6 unique event_id and at least one query", "[validate]") {
     SECTION("duplicate event_id") {
         auto m = valid_skeleton();

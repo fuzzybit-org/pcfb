@@ -38,8 +38,9 @@ Non-goals for v1.2: uncertainty distributions on parameters, time/phase dependen
 - Readers MUST accept any minor version of major 1 and ignore unknown fields (FlatBuffers forward compatibility).
   An unknown *enum value* is not an unknown field: a runtime that meets a query kind it does not implement MUST
   reject the file (§8).
-- Changes from v1.1 are wire compatible: one enum value is appended (`QueryKind.MONOTONE_HULL_PROBABILITY = 1`), and
-  the literal-atom amendment appends one enum (`LiteralMode`) and two fields to `Query`. Because FlatBuffers appends
+- Changes from v1.1 are wire compatible: one enum value is appended (`QueryKind.MONOTONE_HULL_PROBABILITY = 1`), the
+  literal-atom amendment appends one enum (`LiteralMode`) and two fields to `Query`, and the opcode amendment appends
+  two `OpCode` values (`BITWISE_MAJORITY = 0x0B`, `BITWISE_MINORITY = 0x0C`, §3.1). Because FlatBuffers appends
   fields and the added enum's default is `ATOM_SPLIT = 0`, a file that does not use them is byte-identical to what the
   same writer produced before the amendment, and a pre-amendment reader ignores them. Changes from v1 to v1.1 are
   listed in [SPEC-v1.1 §11](SPEC-v1.1.md#11-changes-from-v1-summary).
@@ -63,7 +64,9 @@ A circuit is a DAG of Boolean operators over independent random Boolean inputs.
 
 ### 3.1 Core opset (`pcfb.opset = "core-1.1"`)
 
-v1.2 adds no operators; the opset of v1.2 files is still `core-1.1`.
+The v1.2 opcode amendment adds `BITWISE_MAJORITY` and `BITWISE_MINORITY` under the same opset name, so that files
+without them are unchanged. A file that uses either MUST set a `schema_version` minor ≥ 2 (`0x00010002`); a reader
+without the amendment meets an opcode value it does not define and MUST reject the file (§2, §8 rule 5).
 
 | Opcode | Arity | Args | Semantics |
 |---|---|---|---|
@@ -72,6 +75,8 @@ v1.2 adds no operators; the opset of v1.2 files is still `core-1.1`.
 | `BITWISE_AND`, `BITWISE_OR`, `BITWISE_XOR` | ≥ 1 | — | n-ary fold over all (possibly inverted) inputs; XOR = odd parity |
 | `BITWISE_NAND`, `BITWISE_NOR`, `BITWISE_XNOR` | ≥ 1 | — | negation of the corresponding fold |
 | `BITWISE_ATLEAST`, `BITWISE_ATMOST`, `BITWISE_EXACTLY` | ≥ 1 | `KofNArgs { k }` | count of true inputs ≥ / ≤ / == k; 0 ≤ k ≤ n |
+| `BITWISE_MAJORITY` (v1.2 amendment) | ≥ 1 | — | more than half the inputs true: count ≥ ⌊n/2⌋ + 1 |
+| `BITWISE_MINORITY` (v1.2 amendment) | ≥ 1 | — | ¬`MAJORITY`: count ≤ ⌊n/2⌋, so for even n a tie is a minority |
 | `BITWISE_ZEROS`, `BITWISE_ONES` | 0 | — | constant false / true |
 | `SAMPLE` | 0 | `SampleArgs` | independent Bernoulli draw, see §4 |
 
@@ -80,7 +85,7 @@ conforming core-1.1 files MUST NOT use them. `TALLY` is superseded by `queries`.
 
 An input index MAY appear in both `inputs` and `inverted_inputs` only for XOR-family ops (it is then a constant);
 writers SHOULD simplify such cases away. Effective input list = `inputs` ∪ `inverted_inputs` (with inversion applied
-to the latter); for k-of-n ops, `n = |inputs| + |inverted_inputs|`.
+to the latter); for k-of-n ops, `MAJORITY` and `MINORITY`, `n = |inputs| + |inverted_inputs|`.
 
 ### 3.2 Ordering and single assignment
 
@@ -312,8 +317,9 @@ A conforming reader MUST verify (FlatBuffers verifier) and SHOULD validate:
 2. `buffers[0]` exists and is empty; all `buffer_idx` in range;
 3. all tensor indices in `inputs`, `inverted_inputs`, `output`, `SubCircuit.inputs/outputs`, `Query.target` in range;
 4. topological order and single assignment (§3.2);
-5. arity and args per opcode (§3.1), `0 ≤ k ≤ n`, SAMPLE has no inputs and carries `SampleArgs` with
-   `0 ≤ probability ≤ 1` and a consistent `threshold` (±1 ulp of the formula);
+5. every opcode is a value of `OpCode` (`UnknownOpcode` otherwise); arity and args per opcode (§3.1), `0 ≤ k ≤ n`;
+   (v1.2 opcode amendment) `MAJORITY` and `MINORITY` need minor ≥ 2 (`SchemaVersionTooOld`); SAMPLE has no inputs
+   and carries `SampleArgs` with `0 ≤ probability ≤ 1` and a consistent `threshold` (±1 ulp of the formula);
 6. unique `event_id`s; at least one query;
 7. (v1.2) every `Query.kind` is defined by this specification, and the minor of `schema_version` is at least the
    minor that introduced it (`PROBABILITY`: 1, `MONOTONE_HULL_PROBABILITY`: 2; a missing `schema_version` counts as
@@ -370,11 +376,14 @@ absent or empty, true otherwise, so a runtime rejects exactly when it returns tr
 - `pcfb::builder`: `add_sample(name, p, event_id, source) → tensor`, `add_op(opcode, inputs, inverted, k?) → tensor`,
   `add_query(target, kind, name, confidence, literals)`, `set(key, value)`, `finish() → std::vector<std::byte>`; sets
   required metadata, computes thresholds, enforces ordering, rejects query kinds it does not define, rejects the
-  literal fields rule 8 forbids, and writes the lowest `schema_version` that covers the query kinds used
-  (`pcfb::kSchemaVersionV11` or `pcfb::kSchemaVersionV12`). It writes `literal_mode` only when non-default and
-  `literal_samples` only when non-empty, so a query without literal atoms serialises exactly as before the amendment.
-  `add_query_group(name, unit, terms)` adds a §5.4 group over the queries added so far, rejects what rule 9 forbids,
-  and raises the declared minor to 2; `query_groups` is written only when a group exists.
+  literal fields rule 8 forbids, and writes the lowest `schema_version` that covers the query kinds and opcodes used
+  (`pcfb::kSchemaVersionV11` or `pcfb::kSchemaVersionV12`; a `MAJORITY` or `MINORITY` op needs the latter). It
+  writes `literal_mode` only when non-default and `literal_samples` only when non-empty, so a query without literal
+  atoms serialises exactly as before the amendment. `add_query_group(name, unit, terms)` adds a §5.4 group over the
+  queries added so far, rejects what rule 9 forbids, and raises the declared minor to 2; `query_groups` is written
+  only when a group exists.
+- `pcfb::count_bounds(opcode, n, k)` → the range `[low, high]` of true-input counts for which a counting op
+  (`ATLEAST`, `ATMOST`, `EXACTLY`, `MAJORITY`, `MINORITY`) over `n` inputs is true (§3.1); `nullopt` for other opcodes.
 - `pcfb::validate(const ir::Circuit&) → diagnostics` implementing §8; rule 7 reports `UnknownQueryKind` and
   `SchemaVersionTooOld`, rule 8 reports the five codes named there, rule 9 the five codes named there (all appended after
   the v1.1 codes, which keep their values).
@@ -428,7 +437,7 @@ or non-empty, and `delete_term.pcfb`'s two hull queries still carry neither.
 |---|---|---|
 | Query kinds | `PROBABILITY` | `PROBABILITY`, `MONOTONE_HULL_PROBABILITY` (appended, value 1) |
 | `schema_version` | `0x00010001` | `0x00010002` when a v1.2 kind is used; otherwise unchanged |
-| Opset | `core-1.1` | `core-1.1` (no new operators) |
+| Opset | `core-1.1` | `core-1.1`; the opcode amendment adds `BITWISE_MAJORITY`, `BITWISE_MINORITY` (minor ≥ 2) |
 | Validation | rules 1–6 | rule 7: known kinds, minimum minor per kind |
 | Runtimes | — | MUST reject files with kinds they do not implement; MUST NOT substitute kinds |
 | Frozen schemas | v1 | v1, v1.1 (`schema/history/pcfb_v1_1.fbs`) |
@@ -439,3 +448,5 @@ or non-empty, and `delete_term.pcfb`'s two hull queries still carry neither.
 | Fixtures (amendment) | — | `literal_atoms.pcfb` (§10); every earlier fixture byte-identical |
 | Query groups (amendment) | — | `SubCircuit.query_groups` (`QueryGroup`, `QueryTerm`), appended: weighted sums of query results with a unit label, such as initiating-event frequencies; §5.4 |
 | Validation (amendment) | — | rule 9: `EmptyQueryGroup`, `QueryGroupTermOutOfRange`, `QueryGroupDuplicateTerm`, `QueryGroupBadWeight`, `QueryGroupMixedKinds` |
+| Opcodes (amendment) | — | `BITWISE_MAJORITY = 0x0B`, `BITWISE_MINORITY = 0x0C`, appended; minor ≥ 2; §3.1 |
+| Validation (amendment) | — | rule 5: `UnknownOpcode`, and `SchemaVersionTooOld` for `MAJORITY` and `MINORITY` below minor 2 |

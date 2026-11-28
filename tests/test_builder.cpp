@@ -1,4 +1,5 @@
 #include "pcfb.h"
+#include "exact_eval.h"
 #include "fixture_circuits.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -238,6 +240,61 @@ TEST_CASE("k-of-n k > n is rejected", "[builder]") {
     REQUIRE(a);
     auto op = b.add_op(pcfb::OpCode::BITWISE_ATLEAST, std::array<std::uint32_t, 1>{*a}, {}, 2u);
     REQUIRE_FALSE(op);
+}
+
+TEST_CASE("builder writes MAJORITY and MINORITY and raises the minor to 2", "[builder][vote]") {
+    // At least 2 of 3 inputs with p = 1/2, 1/4, 1/8 (exact in binary64): P = 1/64 + 11/64 = 3/16; minority is 13/16.
+    for (const auto opcode : {pcfb::OpCode::BITWISE_MAJORITY, pcfb::OpCode::BITWISE_MINORITY}) {
+        INFO(pcfb::EnumNameOpCode(opcode));
+        pcfb::builder b;
+        auto x = b.add_sample(0.5, "X", 0);
+        auto y = b.add_sample(0.25, "Y", 1);
+        auto z = b.add_sample(0.125, "Z", 2);
+        REQUIRE(x);
+        REQUIRE(y);
+        REQUIRE(z);
+        auto vote = b.add_op(opcode, std::array<std::uint32_t, 3>{*x, *y, *z});
+        REQUIRE(vote);
+        REQUIRE(b.add_query(*vote, pcfb::QueryKind::PROBABILITY, "VOTE"));
+        auto bytes = b.finish();
+        REQUIRE(bytes);
+        auto circuit = pcfb::io::from_bytes(*bytes);
+        REQUIRE(circuit);
+        REQUIRE(circuit->schema_version() == pcfb::kSchemaVersionV12);
+        REQUIRE(pcfb::validate(*circuit).empty());
+        REQUIRE(pcfb::test::exact_probability(*circuit) ==
+                (opcode == pcfb::OpCode::BITWISE_MAJORITY ? 0.1875 : 0.8125));
+    }
+}
+
+TEST_CASE("MAJORITY and MINORITY take at least one input and no args", "[builder][vote]") {
+    for (const auto opcode : {pcfb::OpCode::BITWISE_MAJORITY, pcfb::OpCode::BITWISE_MINORITY}) {
+        INFO(pcfb::EnumNameOpCode(opcode));
+        pcfb::builder b;
+        auto a = b.add_sample(0.5, "A", 0);
+        REQUIRE(a);
+        REQUIRE_FALSE(b.add_op(opcode, std::span<const std::uint32_t>{}));
+        REQUIRE_FALSE(b.add_op(opcode, std::array<std::uint32_t, 1>{*a}, {}, 1u));
+        REQUIRE(b.add_op(opcode, std::array<std::uint32_t, 1>{*a}));
+    }
+}
+
+TEST_CASE("count_bounds gives each counting op's range", "[builder][vote]") {
+    using pcfb::count_bounds;
+    using pcfb::count_range;
+    using pcfb::OpCode;
+    REQUIRE(count_bounds(OpCode::BITWISE_ATLEAST, 5, 2) == count_range{2, 5});
+    REQUIRE(count_bounds(OpCode::BITWISE_ATMOST, 5, 2) == count_range{0, 2});
+    REQUIRE(count_bounds(OpCode::BITWISE_EXACTLY, 5, 2) == count_range{2, 2});
+    REQUIRE(count_bounds(OpCode::BITWISE_MAJORITY, 5) == count_range{3, 5});
+    REQUIRE(count_bounds(OpCode::BITWISE_MINORITY, 5) == count_range{0, 2});
+    // Even n: a tie is a minority, so the two ranges still split 0..n between them.
+    REQUIRE(count_bounds(OpCode::BITWISE_MAJORITY, 4) == count_range{3, 4});
+    REQUIRE(count_bounds(OpCode::BITWISE_MINORITY, 4) == count_range{0, 2});
+    REQUIRE(count_bounds(OpCode::BITWISE_MAJORITY, 1) == count_range{1, 1});
+    REQUIRE(count_bounds(OpCode::BITWISE_MINORITY, 1) == count_range{0, 0});
+    REQUIRE_FALSE(count_bounds(OpCode::BITWISE_AND, 3));
+    REQUIRE_FALSE(count_bounds(OpCode::SAMPLE, 0));
 }
 
 TEST_CASE("builder names tensors from their ops on large circuits", "[builder]") {

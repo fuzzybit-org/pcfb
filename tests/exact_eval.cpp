@@ -63,6 +63,11 @@ bool eval_op(OpCode opcode, const std::vector<std::uint8_t> &ins, std::uint32_t 
         return count() <= k;
     case OpCode::BITWISE_EXACTLY:
         return count() == k;
+    // More than half the inputs, and its complement; written apart from pcfb::count_bounds on purpose, as a reference.
+    case OpCode::BITWISE_MAJORITY:
+        return 2 * count() > ins.size();
+    case OpCode::BITWISE_MINORITY:
+        return 2 * count() <= ins.size();
     case OpCode::BITWISE_ZEROS:
         return false;
     case OpCode::BITWISE_ONES:

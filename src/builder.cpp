@@ -35,6 +35,8 @@ bool is_core_opcode(OpCode op) {
     case OpCode::BITWISE_ATLEAST:
     case OpCode::BITWISE_ATMOST:
     case OpCode::BITWISE_EXACTLY:
+    case OpCode::BITWISE_MAJORITY:
+    case OpCode::BITWISE_MINORITY:
     case OpCode::BITWISE_ZEROS:
     case OpCode::BITWISE_ONES:
     case OpCode::SAMPLE:
@@ -47,6 +49,9 @@ bool is_core_opcode(OpCode op) {
 bool is_kofn(OpCode op) {
     return op == OpCode::BITWISE_ATLEAST || op == OpCode::BITWISE_ATMOST || op == OpCode::BITWISE_EXACTLY;
 }
+
+/// MAJORITY and MINORITY: counting ops whose range depends on the input count alone (count_bounds), so no args.
+bool is_vote(OpCode op) { return op == OpCode::BITWISE_MAJORITY || op == OpCode::BITWISE_MINORITY; }
 
 bool is_unary(OpCode op) { return op == OpCode::BITWISE_NO_OP || op == OpCode::BITWISE_NOT; }
 
@@ -242,6 +247,10 @@ Result<builder::tensor_id> builder::add_op(OpCode opcode, std::span<const std::u
         if (*args > n) {
             return std::unexpected(builder_error("k-of-n requires 0 ≤ k ≤ n"));
         }
+    } else if (is_vote(opcode)) {
+        if (n < 1 || args) {
+            return std::unexpected(builder_error("majority and minority require ≥1 input and no args"));
+        }
     } else {
         return std::unexpected(builder_error("unsupported opcode"));
     }
@@ -413,6 +422,9 @@ Result<std::vector<std::byte>> builder::finish() {
     std::vector<std::uint32_t> outputs;
     outputs.reserve(st.queries.size());
     std::uint32_t schema_minor = 1;
+    for (const auto &op : st.ops) {
+        schema_minor = std::max(schema_minor, detail::opcode_minor(op.opcode));
+    }
     for (const auto &q : st.queries) {
         // Written only when non-default: a query without literal atoms must serialise to the same bytes as before.
         const auto *literal_samples =
