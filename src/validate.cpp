@@ -49,6 +49,17 @@ bool is_kofn(OpCode op) {
     return op == OpCode::BITWISE_ATLEAST || op == OpCode::BITWISE_ATMOST || op == OpCode::BITWISE_EXACTLY;
 }
 
+/// Whether `op` is a value of the schema's OpCode enum. A value it does not define is an opcode newer than this
+/// library, which a runtime cannot evaluate (spec §2).
+bool is_defined(OpCode op) {
+    for (const auto defined : EnumValuesOpCode()) {
+        if (op == defined) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::uint32_t n_inputs(const Op *op) {
     const auto a = op->inputs() ? op->inputs()->size() : 0;
     const auto b = op->inverted_inputs() ? op->inverted_inputs()->size() : 0;
@@ -254,7 +265,10 @@ void validate_subcircuit(std::vector<Diagnostic> &out, const SubCircuit *sc, std
                 continue;
             }
             const auto opcode = op->opcode();
-            if (is_reserved(opcode)) {
+            if (!is_defined(opcode)) {
+                out.push_back({Diagnostic::Code::UnknownOpcode,
+                               "unknown opcode " + std::to_string(static_cast<unsigned>(opcode)), oloc + ".opcode"});
+            } else if (is_reserved(opcode)) {
                 out.push_back({Diagnostic::Code::ReservedOpcode, "opcode is reserved in core-1.1", oloc});
             }
 
@@ -315,6 +329,22 @@ void validate_subcircuit(std::vector<Diagnostic> &out, const SubCircuit *sc, std
             case OpCode::BITWISE_XNOR:
                 if (n < 1 || op->args_type() != OpArgs::NONE) {
                     out.push_back({Diagnostic::Code::BadArity, "n-ary folds require ≥1 input and no args", oloc});
+                }
+                break;
+            case OpCode::BITWISE_MAJORITY:
+            case OpCode::BITWISE_MINORITY:
+                if (n < 1) {
+                    out.push_back({Diagnostic::Code::BadArity, "majority and minority require ≥1 input", oloc});
+                }
+                if (op->args_type() != OpArgs::NONE) {
+                    out.push_back({Diagnostic::Code::BadArgs, "majority and minority take no args", oloc});
+                }
+                if (schema_minor < detail::opcode_minor(opcode)) {
+                    out.push_back({Diagnostic::Code::SchemaVersionTooOld,
+                                   std::string(EnumNameOpCode(opcode)) + " requires schema_version minor >= " +
+                                       std::to_string(detail::opcode_minor(opcode)) + ", file declares " +
+                                       std::to_string(schema_minor),
+                                   oloc});
                 }
                 break;
             case OpCode::BITWISE_ATLEAST:

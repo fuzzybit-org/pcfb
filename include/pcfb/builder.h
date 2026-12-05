@@ -33,8 +33,9 @@ struct query_term {
 /// single assignment). `finish()` writes required metadata, an empty
 /// `buffers[0]`, and the lowest `schema_version` that covers the query kinds
 /// used: `0x00010001` unless a v1.2 feature (a `MONOTONE_HULL_PROBABILITY`
-/// query or a query group) is present, then `0x00010002`. Files without v1.2
-/// features are therefore byte-identical to v1.1 builder output.
+/// query, a query group, or a MAJORITY or MINORITY op) is present, then
+/// `0x00010002`. Files without v1.2 features are therefore byte-identical to
+/// v1.1 builder output.
 class builder {
 public:
     using tensor_id = std::uint32_t;
@@ -61,8 +62,9 @@ public:
                                  std::uint32_t event_id, SampleSource source = SampleSource::BASIC_EVENT);
 
     /// Gate / constant. `args` is `KofNArgs.k` for ATLEAST / ATMOST / EXACTLY
-    /// and must be absent for every other core-1.1 opcode. SAMPLE is rejected
-    /// (use `add_sample`).
+    /// and must be absent for every other opcode, MAJORITY and MINORITY
+    /// included (their range follows from the input count, `count_bounds`).
+    /// SAMPLE is rejected (use `add_sample`).
     Result<tensor_id> add_op(OpCode opcode, std::span<const std::uint32_t> inputs,
                              std::span<const std::uint32_t> inverted_inputs = {},
                              std::optional<std::uint32_t> args = std::nullopt, std::string_view name = {});

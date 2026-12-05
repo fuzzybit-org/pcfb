@@ -56,6 +56,8 @@ struct Diagnostic {
         QueryGroupDuplicateTerm,
         QueryGroupBadWeight,
         QueryGroupMixedKinds,
+        // §8.5 (v1.2 opcode amendment); appended so earlier codes keep their values
+        UnknownOpcode,
     };
 
     Code code{Code::Ok};
@@ -65,9 +67,10 @@ struct Diagnostic {
 
 /// Validates every numbered rule in spec §8 against an already-verified
 /// (`pcfb::io::{read,from_bytes}`) circuit view. Returns an empty vector iff
-/// the circuit is a conforming v1.2 file (`core-1.1` opset). A query kind newer
-/// than this library is reported as `UnknownQueryKind`: a runtime cannot
-/// answer it and must reject the file (spec §8).
+/// the circuit is a conforming v1.2 file (`core-1.1` opset, with the v1.2
+/// amendment's MAJORITY and MINORITY). A query kind or opcode newer than this
+/// library is reported as `UnknownQueryKind` or `UnknownOpcode`: a runtime
+/// cannot answer it and must reject the file (spec §2, §8).
 [[nodiscard]] std::vector<Diagnostic> validate(const ir::Circuit &circuit);
 
 } // namespace pcfb
